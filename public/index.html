@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IoT Telemetry &amp; Real-Time Event Engine</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --blue: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .container { max-width: 1180px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: #172554;
+      color: var(--blue);
+      font-size: 0.85rem;
+      border: 1px solid #1d4ed8;
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .kpi-label { color: var(--muted); font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 1.85rem; font-weight: 700; margin-top: 6px; }
+    .kpi-sub { color: var(--muted); font-size: 0.8rem; margin-top: 4px; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    h2 { margin: 0 0 12px; font-size: 1.05rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .CONNECTED { background: rgba(34, 197, 94, 0.16); color: var(--green); }
+    .STALE { background: rgba(245, 158, 11, 0.16); color: var(--amber); }
+    .DISCONNECTED { background: rgba(239, 68, 68, 0.16); color: var(--red); }
+    .alert-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; }
+    .alert-item {
+      padding: 10px 12px;
+      border-left: 3px solid var(--amber);
+      background: rgba(15, 23, 42, 0.6);
+      margin-bottom: 8px;
+      border-radius: 6px;
+      font-size: 0.84rem;
+    }
+    .alert-item.CRITICAL { border-left-color: var(--red); }
+    button {
+      background: #0284c7;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: #0369a1; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>IoT Telemetry &amp; Real-Time Event Engine</h1>
+        <div class="subtitle">Live WebSocket streaming · In-memory batch aggregation · Heartbeat health monitoring</div>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <span id="connStatus" class="pill">Connecting...</span>
+        <button id="flushBtn">Flush Buffer</button>
+      </div>
+    </header>
+
+    <section class="kpis">
+      <div class="card">
+        <div class="kpi-label">Events Ingested</div>
+        <div id="eventsReceived" class="kpi-value">0</div>
+        <div id="bufferDepth" class="kpi-sub">Buffer depth: 0</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">DB Write Reduction</div>
+        <div id="writeReduction" class="kpi-value" style="color: var(--green);">0%</div>
+        <div id="writeBreakdown" class="kpi-sub">0 batches · 0 aggregate rows</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Connected Devices</div>
+        <div id="connectedCount" class="kpi-value" style="color: var(--blue);">0</div>
+        <div id="deviceBreakdown" class="kpi-sub">0 stale · 0 offline</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Heartbeat Health</div>
+        <div id="heartbeatRatio" class="kpi-value">0 / 0</div>
+        <div id="heartbeatSub" class="kpi-sub">0 timeouts · 0 evicted</div>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h2>Edge Devices (Persistent Session State)</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>Status</th>
+              <th>Events</th>
+              <th>Seq</th>
+              <th>Missed</th>
+              <th>Reconnects</th>
+            </tr>
+          </thead>
+          <tbody id="devicesBody">
+            <tr><td colspan="6" style="color: var(--muted);">Waiting for devices... Run <code>npm run simulator</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Recent Anomaly Alerts</h2>
+        <ul id="alertsList" class="alert-list">
+          <li style="color: var(--muted); font-size: 0.85rem;">No alerts triggered yet.</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const deviceMap = new Map();
+    const alerts = [];
+
+    function renderMetrics(m) {
+      if (!m) return;
+      document.getElementById('eventsReceived').textContent = m.buffer.eventsReceived.toLocaleString();
+      document.getElementById('bufferDepth').textContent = `Buffer depth: ${m.buffer.bufferDepth}`;
+      document.getElementById('writeReduction').textContent = `${m.buffer.dbWriteReductionPct}%`;
+      document.getElementById('writeBreakdown').textContent =
+        `${m.buffer.batchesFlushed} tx batches · ${m.buffer.aggregateRowsWritten} aggregate rows`;
+      document.getElementById('connectedCount').textContent = m.devices.connected;
+      document.getElementById('deviceBreakdown').textContent =
+        `${m.devices.stale} stale · ${m.devices.disconnected} offline`;
+      document.getElementById('heartbeatRatio').textContent =
+        `${m.heartbeat.pongsReceived} / ${m.heartbeat.pingsSent}`;
+      document.getElementById('heartbeatSub').textContent =
+        `${m.heartbeat.missedTimeouts} timeouts · ${m.heartbeat.evictedConnections} evicted`;
+    }
+
+    function renderDevices() {
+      const tbody = document.getElementById('devicesBody');
+      const list = Array.from(deviceMap.values()).sort((a, b) => a.deviceId.localeCompare(b.deviceId));
+      if (!list.length) return;
+      tbody.innerHTML = list.map((d) => `
+        <tr>
+          <td><strong>${d.deviceId}</strong><br><span style="color:#94a3b8;font-size:0.78rem;">${d.location}</span></td>
+          <td><span class="badge ${d.status}">${d.status}</span></td>
+          <td>${d.totalEvents || 0}</td>
+          <td>${d.lastSeq || 0}</td>
+          <td>${d.missedHeartbeats || 0}</td>
+          <td>${d.reconnectCount || 0}</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderAlerts() {
+      const ul = document.getElementById('alertsList');
+      if (!alerts.length) return;
+      ul.innerHTML = alerts.slice(0, 20).map((a) => `
+        <li class="alert-item ${a.severity}">
+          <strong>${a.severity}</strong> · ${a.message}
+          <div style="color:#94a3b8;font-size:0.75rem;margin-top:3px;">${new Date(a.ts).toLocaleTimeString()}</div>
+        </li>
+      `).join('');
+    }
+
+    const socket = io({ auth: { role: 'dashboard' } });
+    socket.on('connect', () => {
+      document.getElementById('connStatus').textContent = 'Live Connected';
+    });
+    socket.on('disconnect', () => {
+      document.getElementById('connStatus').textContent = 'Disconnected';
+    });
+    socket.on('dashboard:snapshot', (snap) => {
+      snap.devices.forEach((d) => deviceMap.set(d.deviceId, d));
+      alerts.splice(0, alerts.length, ...snap.alerts);
+      renderDevices();
+      renderAlerts();
+      renderMetrics(snap.metrics);
+    });
+    socket.on('metrics:update', renderMetrics);
+    socket.on('device:state', (state) => {
+      deviceMap.set(state.deviceId, state);
+      renderDevices();
+    });
+    socket.on('telemetry:alert', (alert) => {
+      alerts.unshift(alert);
+      renderAlerts();
+    });
+
+    document.getElementById('flushBtn').addEventListener('click', async () => {
+      await fetch('/api/telemetry/flush', { method: 'POST' });
+    });
+  </script>
+</body>
+</html>
